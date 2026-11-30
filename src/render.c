@@ -5722,7 +5722,8 @@ static void render_split_pane(char *out, int bs, int *posp, int leaf, PaneRect *
     int pos = *posp;
     if (pane->scroll_offset < 0) pane->scroll_offset = 0;
     /* v2.3.6：记下「这块窗格本帧画在宿主的哪个矩形」，图形转发的落点要用它。 */
-    pane->gfx_paint_row = rc->r0; pane->gfx_paint_col = rc->c0;
+    /* rc->r0 相对内容区；宿主第 0 行是标签栏。 */
+    pane->gfx_paint_row = rc->r0 + 1; pane->gfx_paint_col = rc->c0;
     pane->gfx_paint_rows = rc->rows < s->rows ? rc->rows : s->rows;
     pane->gfx_paint_ok = 1;
     pane->visible_now = 1;   /* v2.3.7：可见 ⇒ 它的输出值得点一次重绘 */

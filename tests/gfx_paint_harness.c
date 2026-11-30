@@ -150,6 +150,43 @@ int main(void) {
     ck(render_pane_should_wake(1) == 1, "非活动但可见的窗格来了输出 -> 点重绘");
     ck(render_pane_should_wake(0) == 1, "活动窗格 -> 点重绘");
 
+    /* 图片锚点必须与文本使用同一套坐标，且非活动窗格也要转发。 */
+    {
+        PaneRect rects[MAX_PANES];
+        char expected[128];
+        memset(rects, 0, sizeof rects);
+        split_layout(split_active_root(), 0, 0, g_mux.host_cols, g_mux.host_rows, split_nodes(), rects);
+        feed(&g_mux.panes[1].screen, "\x1b[2;3H");
+        feed(&g_mux.panes[1].screen, SIX);
+        frame();
+        snprintf(expected, sizeof expected, "\x1b[%d;%dH%s",
+                 rects[1].r0 + 3, rects[1].c0 + 3, SIX);
+        ck(strstr(outbuf, expected) != NULL,
+           "左右分屏：非活动右窗格图片位于对应的文本行列");
+        {
+            const char *images[] = {
+                "\x1b_Ga=T,f=100;AAAA\x1b\\",
+                "\x1b]1337;File=inline=1:AAAA\x07"
+            };
+            for (int i = 0; i < 2; i++) {
+                feed(&g_mux.panes[1].screen, "\x1b[2;3H");
+                feed(&g_mux.panes[1].screen, images[i]);
+                frame();
+                snprintf(expected, sizeof expected, "\x1b[%d;%dH%s",
+                         rects[1].r0 + 3, rects[1].c0 + 3, images[i]);
+                ck(strstr(outbuf, expected) != NULL,
+                   i == 0 ? "右窗格 kitty 图片定位正确" : "右窗格 iTerm2 图片定位正确");
+            }
+        }
+        feed(&g_mux.panes[0].screen, "\x1b[H");
+        feed(&g_mux.panes[0].screen, SIX);
+        frame();
+        snprintf(expected, sizeof expected, "\x1b[%d;%dH%s",
+                 rects[0].r0 + 2, rects[0].c0 + 1, SIX);
+        ck(strstr(outbuf, expected) != NULL,
+           "左右分屏：活动左窗格首行图片不覆盖标签栏");
+    }
+
     g_split_zoom = 1;
     frame();
     ck(g_mux.panes[1].visible_now == 0, "zoom：被盖住的窗格 visible_now = 0");
@@ -165,6 +202,28 @@ int main(void) {
     ck(render_pane_should_wake(1) == 1, "活动窗格在别的标签页也算数（本来就是它）");
     g_mux.active_pane = 0;
     ck(render_pane_should_wake(1) == 0, "非活动 + 本帧没画 -> 不点重绘（别的标签页 / 隐藏）");
+
+    /* 上下分屏的下窗格和备用屏也使用内容区而非标签栏坐标。 */
+    {
+        PaneRect rects[MAX_PANES];
+        char expected[128];
+        split_reset();
+        split_init_tab(0);
+        if (split_do(split_root_for_tab(0), SPLIT_H, 1) < 0) return 1;
+        memset(rects, 0, sizeof rects);
+        split_layout(split_active_root(), 0, 0, g_mux.host_cols, g_mux.host_rows, split_nodes(), rects);
+        feed(&g_mux.panes[1].screen, "\x1b[?1049h\x1b[H");
+        feed(&g_mux.panes[1].screen, SIX);
+        frame();
+        snprintf(expected, sizeof expected, "\x1b[%d;%dH%s",
+                 rects[1].r0 + 2, rects[1].c0 + 1, SIX);
+        ck(strstr(outbuf, expected) != NULL,
+           "上下分屏：下窗格备用屏图片位于内容首行");
+        feed(&g_mux.panes[1].screen, "\x1b[?1049l");
+        split_reset();
+        split_init_tab(0);
+        if (split_do(split_root_for_tab(0), SPLIT_V, 1) < 0) return 1;
+    }
 
     /* ---- 4) 分屏逐格渲染：emoji 的次格（低代理）不得被写空格 ----
      * 模型里 emoji 是高低代理两格；显示端由主格那 4 个字节一次画出两列。分屏
