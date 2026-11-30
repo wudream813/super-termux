@@ -23,6 +23,7 @@
 #include "types.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <poll.h>
 #include <signal.h>
 #include <string.h>
@@ -31,6 +32,7 @@
 #define IBUF_CAP 16384
 static unsigned char g_ib[IBUF_CAP];
 static int g_ib_len = 0;
+static int g_ib_incomplete = 0;
 
 /* 鼠标按键状态：Windows 的 dwButtonState 是「当前按住的键集合」，而 SGR 报的是
  * 单次按下/抬起，所以要自己维护。 */
@@ -137,7 +139,8 @@ static void push_mouse(INPUT_RECORD *r, int b, int x, int y, int release) {
         return;
     }
     if (release || btn == 3) {               /* 抬起（X10 用 btn==3 表示抬起） */
-        g_btn_state &= ~wb;
+        if (btn == 3) g_btn_state = 0; /* X10 不指明释放的是哪个键 */
+        else g_btn_state &= ~wb;
         m->dwEventFlags = 0;
         m->dwButtonState = g_btn_state;
         return;
@@ -176,7 +179,12 @@ static int parse_csi(const unsigned char *p, int n, INPUT_RECORD *tmp, int *cnt)
         if (i >= n) return 0;                          /* 序列没到终止字节，要更多输入 */
         if (i > 64) return 2;                          /* 垃圾：吃掉 "\e[" 重新同步 */
         unsigned char d = p[i];
-        if (d >= '0' && d <= '9') { cur = (cur < 0 ? 0 : cur) * 10 + (d - '0'); i++; continue; }
+        if (d >= '0' && d <= '9') {
+            int digit = d - '0';
+            if (cur < 0) cur = 0;
+            cur = cur > (INT_MAX - digit) / 10 ? INT_MAX : cur * 10 + digit;
+            i++; continue;
+        }
         if (d == ';') { if (npar < 8) par[npar++] = cur; cur = -1; i++; continue; }
         if (d >= 0x20 && d <= 0x2f) { i++; continue; }  /* 中间字节，忽略 */
         break;
@@ -347,25 +355,27 @@ static int parse_one(const unsigned char *p, int n, INPUT_RECORD *tmp, int *cnt)
 
 /* 丢掉还没解析完的残留字节。切模式 / 恢复控制台之后要调，
  * 否则半截转义序列会粘到下一段输入上。测试也靠它在用例之间复位。 */
-void plat_input_flush(void) { g_ib_len = 0; }
+void plat_input_flush(void) { g_ib_len = 0; g_ib_incomplete = 0; }
 
 int plat_console_read(INPUT_RECORD *out, int cap, int timeout_ms) {
     if (cap <= 0) return 0;
     int n = 0;
 
-    /* 已有缓冲就先解析，没有就等输入。 */
-    if (g_ib_len == 0) {
+    /* 有残留时也要读取后续字节，否则分片的 UTF-8/转义序列永远无法完成。
+     * 不完整的残留需要等后续输入；可解析的残留则不阻塞。 */
+    if (g_ib_len < IBUF_CAP) {
         struct pollfd pfd;
         pfd.fd = STDIN_FILENO; pfd.events = POLLIN; pfd.revents = 0;
-        int pr = poll(&pfd, 1, timeout_ms > 0 ? timeout_ms : 0);
+        int pr = poll(&pfd, 1, (g_ib_len == 0 || g_ib_incomplete) && timeout_ms > 0 ? timeout_ms : 0);
         if (pr < 0 && errno != EINTR) return 0;
         if (pr > 0 && (pfd.revents & (POLLIN | POLLHUP))) {
-            ssize_t r = read(STDIN_FILENO, g_ib, IBUF_CAP);
-            if (r > 0) g_ib_len = (int)r;
+            ssize_t r = read(STDIN_FILENO, g_ib + g_ib_len, (size_t)(IBUF_CAP - g_ib_len));
+            if (r > 0) g_ib_len += (int)r;
         }
     }
 
     int pos = 0;
+    g_ib_incomplete = 0;
     while (pos < g_ib_len && n < cap) {
         INPUT_RECORD tmp[2]; int cnt = 0;
         int used = parse_one(g_ib + pos, g_ib_len - pos, tmp, &cnt);
@@ -384,7 +394,7 @@ int plat_console_read(INPUT_RECORD *out, int cap, int timeout_ms) {
             pos += 1;
             continue;
         }
-        if (used == 0) break;                        /* 数据不足，留到下一轮 */
+        if (used == 0) { g_ib_incomplete = 1; break; } /* 数据不足，留到下一轮 */
         for (int k = 0; k < cnt && n < cap; k++) out[n++] = tmp[k];
         pos += used;
     }

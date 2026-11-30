@@ -174,6 +174,36 @@ int main(void) {
         else { printf("[FAIL] 滚轮 delta 期望 120，实际 %d\n", d); g_fail++; }
     }
 
+    /* X10 的释放码 3 不带按键编号，必须清除之前的按键状态。 */
+    n = run("X10 按下/释放", "\x1b[M !!\x1b[M#!!", out, 64);
+    if (n == 2 && out[0].Event.MouseEvent.dwButtonState == FROM_LEFT_1ST_BUTTON_PRESSED &&
+        out[1].Event.MouseEvent.dwButtonState == 0)
+        printf("[ok]   X10 释放清除按键状态\n");
+    else { printf("[FAIL] X10 释放后按键仍被按住\n"); g_fail++; }
+
+    /* 一个字符或 CSI 被分多次 read 时，后续输入仍可推进解析。 */
+    {
+        int fds[2];
+        if (pipe(fds) != 0 || dup2(fds[0], STDIN_FILENO) < 0) _exit(2);
+        close(fds[0]);
+        plat_input_flush();
+        if (write(fds[1], "\xe4", 1) != 1) _exit(2);
+        n = plat_console_read(out, 64, 0);
+        if (n != 0) { printf("[FAIL] 不完整 UTF-8 提前输出\n"); g_fail++; }
+        if (write(fds[1], "\xb8\xad", 2) != 2) _exit(2);
+        n = plat_console_read(out, 64, 0);
+        ck_key("分片 UTF-8 恢复", out, n, 0, 0, 0, 0x4e2d);
+        if (write(fds[1], "\x1b[1;", 4) != 4) _exit(2);
+        n = plat_console_read(out, 64, 0);
+        if (n != 0) { printf("[FAIL] 不完整 CSI 提前输出\n"); g_fail++; }
+        if (write(fds[1], "5C", 2) != 2) _exit(2);
+        n = plat_console_read(out, 64, 0);
+        ck_key("分片 CSI 恢复", out, n, 0, VK_RIGHT, LEFT_CTRL_PRESSED, 0);
+        close(fds[1]);
+    }
+    n = run("超长 CSI 参数", "\x1b[999999999999999999999999999~", out, 64);
+    if (n != 0) { printf("[FAIL] 无效 CSI 被当成按键\n"); g_fail++; }
+
     /* ---- 7. UTF-8 中文 ---- */
     n = run("UTF-8 \"中\"", "\xe4\xb8\xad", out, 64);
     ck_key("中文 -> U+4E2D", out, n, 0, 0, 0, 0x4E2D);
