@@ -5,7 +5,7 @@
 终端复用器（Terminal Multiplexer）—— 模块化 C 架构，单文件可执行。
 在一个终端窗口里管理多个 shell 会话，像 tmux 一样分标签页、分屏、搜历史。
 
-当前版本：**v2.4.3**（正式支持 Windows / Linux / macOS 三个系统）
+当前版本：**v2.4.4**（正式支持 Windows / Linux / macOS 三个系统）
 
 ## 平台支持
 
@@ -335,6 +335,15 @@ VT 解析里的「行边界记账」出错时会表现为**整屏内容错位一
 
 
 ## 版本历史
+
+**v2.4.4** —— 修复关窗格的秒级停顿、转义序列整数溢出、读线程生命周期与信号异步安全问题。
+
+| # | 内容 |
+|---|---|
+| 1 | **关闭窗格白等 500ms～2s**：`plat_proc_kill` 的 `waitpid` 不校验 pid，每次关窗格都空转满 500ms；窗格里挂着后台任务（如 `sleep 300 &`）时读线程等不到 EOF，join 白等 2s 超时后 detach，老读线程会变成新窗格的「第二个读者」。现在先确认 pid 归属再发信号（僵尸直接收割、ECHILD 立即返回，绝不向已复用的 pid 补发 SIGKILL），`close_pane` 改为与 Windows bug #32 同序：先关 fd + 杀进程再 join。实测普通关闭 531ms→27ms、带后台任务 2.05s→27ms、自退 503ms→3ms；fd 泄漏探针 Δ=0。 |
+| 2 | **转义序列整数溢出（UB）**：`anim_esc` 把帧内真彩色 SGR 参数（`ESC[038;2;RRR;GGG;BBBm`）无界累加进 `r`/`c`，切标签动画即触发（UBSAN 实证 224808107*10）；`osc_num` 与 repaint 解析器同样接受十位数字即溢出。三处统一钳到 9999999（与 `parse_params` 同款），真实行列号远小于该值，行为不变。 |
+| 3 | **信号 handler 异步安全**：SIGUSR1/SIGTERM 的 handler 不再直接 `session_flush_now()`（malloc/fopen 非 async-signal-safe，若打断主循环持有的锁会死锁），改为置标志、由主循环（~25ms 轮询）代为落盘。口径不变：SIGUSR1 存一份继续跑，SIGTERM/SIGHUP 退出时一次写盘 —— T9/T9b/T17 判据全部通过。 |
+| 4 | **关闭守卫与读线程兜底**：`close_pane` 幂等守卫改为「fd / 进程 / 屏幕全部释放」才算已关，`reap_dead_panes` 对残留资源补一次关闭，堵住自退竞态下的 fd/内存泄漏；读线程成功读到数据后先确认窗格仍活着再写屏幕，防 detach 残线程喂已释放的 ScreenBuffer。`verify_port.py` 的关闭顺序断言同步更新为新不变量。 |
 
 **v2.4.3** —— 恢复分屏时按最终窗格尺寸启动程序，避免 shell 按整屏宽度编辑而导致光标错位。
 
