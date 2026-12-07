@@ -1539,7 +1539,13 @@ int screen_repaint_align(ScreenBuffer *s, const char *data, int len) {
             int j = i + 2; int row = 0, col = 0, cur = 0, fin = 0;
             while (j < len) {
                 char c = data[j];
-                if (c >= '0' && c <= '9') { if (!cur) row = row * 10 + (c - '0'); else col = col * 10 + (c - '0'); j++; continue; }
+                if (c >= '0' && c <= '9') {
+                    /* 无界累加会溢出（子程序输出 ESC[ + 10 位 + H 即 UB），
+                     * 与 parse_params 同款钳制；真实行列号远小于 9999999。 */
+                    if (!cur) { row = row * 10 + (c - '0'); if (row > 9999999) row = 9999999; }
+                    else { col = col * 10 + (c - '0'); if (col > 9999999) col = 9999999; }
+                    j++; continue;
+                }
                 if (c == ';') { cur = 1; j++; continue; }
                 if (c == '?' || c == ' ') { j++; continue; }
                 fin = c; j++; break;

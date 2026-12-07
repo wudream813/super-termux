@@ -1532,6 +1532,13 @@ static int anim_esc(const char *b, int i, int end, int *row, int *col) {
         if (ch >= '0' && ch <= '9') {
             if (grp > 1) priv = 1;                    /* 三个以上参数：不是 CUP */
             if (grp == 0) r = r * 10 + (ch - '0'); else c = c * 10 + (ch - '0');
+            /* 与 vt.c parse_params 同款钳制：这个循环把 CSI 里所有 ';' 分隔参数
+             * 无界累加进 r/c —— 帧里自家的真彩色 SGR（ESC[038;2;RRR;GGG;BBBm）
+             * 会把 2/RRR/GGG/BBB 全拼进 c，10 位就溢出 int（UBSAN 在切标签动画上
+             * 实证 224808107*10；红通道 ≥147 的主题色几乎必中）。钳在 9999999 后
+             * 中间值最大 99999999，永不再溢出；真实行列号远小于该值，行为不变。 */
+            if (r > 9999999) r = 9999999;
+            if (c > 9999999) c = 9999999;
             j++; continue;
         }
         if (ch == ';') { grp++; j++; continue; }

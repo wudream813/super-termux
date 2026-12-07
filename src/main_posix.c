@@ -106,6 +106,10 @@ static void port_dbg(const char *fmt, ...) {
     fflush(g_port_dbg);
 }
 
+/* SIGUSR1 的落盘请求：handler 只置这个标志，handle_input 每轮代为执行
+ * （详见 on_usr1_signal 上方注释）。放在这里是为了在使用点之前声明。 */
+static volatile sig_atomic_t g_sig_flush = 0;
+
 static void handle_input(void) {
     INPUT_RECORD rec[128];
     ULONGLONG last_render = 0;
@@ -125,6 +129,13 @@ static void handle_input(void) {
                          g_mux.prefix_mode, g_mux.needs_redraw, g_mux.pane_count);
             } else if (rec[i].EventType == MOUSE_EVENT) handle_mouse(&rec[i].Event.MouseEvent);
             else if (rec[i].EventType == WINDOW_BUFFER_SIZE_EVENT) handle_resize();
+        }
+
+        /* SIGUSR1 落盘：handler 只置位，这里（主循环、非信号上下文）执行。
+         * 先清标志再处理 —— 处理期间再来一次信号，下一轮照样能扫到，不丢。 */
+        if (g_sig_flush) {
+            g_sig_flush = 0;
+            session_flush_now(0);
         }
 
         /* toast 到期自动消失。 */
@@ -190,24 +201,25 @@ static void restore_console(void) {
     plat_console_shutdown();
 }
 
+/* 信号里只置位（async-signal-safe）；真正的落盘在主循环里做（handle_input 每
+ * 8~25ms 轮询一次 g_sig_flush）。旧实现在 handler 里直接 session_flush_now()：
+ * malloc/fopen 不是 async-signal-safe —— 信号若恰好打断主循环持有的 malloc 锁，
+ * handler 里再 malloc 就永久死锁；SIGUSR1 又是暴露给用户的功能，这个窗口不是
+ * 纯理论（旧注释自认「有意的取舍」，这里改掉）。口径不变：
+ *   SIGUSR1   → 存一份、进程继续跑（T9 判据等 3 秒，轮询 25ms 绰绰有余）；
+ *   SIGTERM/SIGHUP → running=0，主循环退出后 main 里那句 session_save() 落盘，
+ *     仍是「一次写盘」（没人置过 g_sess_exit_flush，session_save 不会被跳过）。 */
+
 static void on_term_signal(int sig) {
     (void)sig;
-    /* v2.3.1：先在这里存一次。主循环退出去的那几步（关窗格、还原 termios）在 SIGHUP
-     * 这种「宿主已经在拆终端」的场合不一定走得完；存过之后 flush 会记下「这次退出已
-     * 存过」，末尾那句 session_save() 自动跳过 ⇒ 仍然是一次写盘。
-     * ★ 严格说 malloc/fopen 不是 async-signal-safe；这里是有意的取舍 —— 宁可冒这个
-     *   风险，也不要「关窗口后什么都没存下来」。拿锁只试有限次（见 session_flush_now）。 */
-    session_flush_now(1);
-    InterlockedExchange(&g_mux.running, 0);
+    InterlockedExchange(&g_mux.running, 0);   /* 原子置位即可，别在 handler 里碰文件 */
 }
 
 /* SIGUSR1 = 「立刻存一份，但别退出」（POSIX 专有：Windows 没有信号，那边由
- * ctrl_handler 走同一支 session_flush_now）。它把「有界拿锁 + 落盘 + 进程继续跑」
- * 这套机制本身暴露给判据量：读档/续写、重入、把锁占住时的降级，都能在 Linux 上验，
- * 而 Windows 的关闭事件用的就是同一条路。 */
+ * ctrl_handler 走同一支 session_flush_now）。落盘动作本身由主循环代做。 */
 static void on_usr1_signal(int sig) {
     (void)sig;
-    session_flush_now(0);
+    g_sig_flush = 1;
 }
 
 int main(void) {

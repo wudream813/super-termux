@@ -726,15 +726,28 @@ int plat_proc_exited(HANDLE proc, DWORD *exit_code) {
 void plat_proc_kill(HANDLE proc) {
     pid_t pid = (pid_t)(intptr_t)proc;
     if (pid <= 0) return;
+    /* 先问一句「还是我们没收割的孩子吗」，再发信号、再等：
+     *   r == pid → 僵尸：直接收割返回（连 SIGHUP 都不必发）；
+     *   r <  0   → ECHILD：已被 plat_proc_exited / 上一次 kill 收割，或 pid 已回收
+     *              复用 —— 立即返回，绝不发信号（那是发给别人的）；
+     *   r == 0   → 活着且是我们的：发 SIGHUP 继续等。
+     * 旧实现无条件先 kill 再轮询：waitpid 对已收割的 pid 恒返回 ECHILD ≠ pid，
+     * 于是每次 close_pane 都空转满 20×25ms = 500ms（实测普通关闭 530ms 里约
+     * 500ms 是它），循环耗尽后还向可能已被复用的 pid 补一发 SIGKILL。
+     * close_pane 的进程句柄要到 plat_proc_close 才置空，这条路径每次关窗格必走。 */
+    int st;
+    pid_t r = waitpid(pid, &st, WNOHANG);
+    if (r == pid) return;         /* 已退出：收割完走人 */
+    if (r < 0) return;            /* ECHILD：不是（或不再是）我们的子进程 */
     kill(pid, SIGHUP);            /* 先礼后兵：shell 收到 SIGHUP 会正常退出 */
     for (int i = 0; i < 20; i++) {
-        int st;
-        if (waitpid(pid, &st, WNOHANG) == pid) return;
+        r = waitpid(pid, &st, WNOHANG);
+        if (r == pid) return;
+        if (r < 0) return;        /* 收割期间状态变了：别再等、别再发信号 */
         usleep(25000);
     }
     kill(pid, SIGKILL);
-    int st;
-    waitpid(pid, &st, 0);
+    waitpid(pid, &st, 0);         /* ECHILD 时立即返回，不会挂 */
 }
 
 void plat_proc_close(HANDLE *proc, HANDLE *in_fd, HANDLE *out_fd) {

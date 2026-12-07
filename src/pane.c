@@ -62,7 +62,12 @@ void reap_dead_panes(void) {
     for (int i = 0; i < g_mux.pane_count; i++) {
         Pane *p = &g_mux.panes[i];
         if (!p->active) {
-            if (p->read_thread != NULL_HANDLE) close_pane(i);
+            /* 只看 read_thread 会漏掉「mark_dead 先行、join 已把句柄置空」的
+             * 自退竞态（见 close_pane 守卫处的注释）：只要 fd / 进程 / 屏幕还有
+             * 一样没释放，就再走一次 close_pane 收干净（它现在是幂等的）。 */
+            if (p->read_thread != NULL_HANDLE || p->process != NULL_HANDLE ||
+                p->screen.lines != NULL)
+                close_pane(i);
             continue;
         }
         if (p->exited_hold) {
@@ -101,6 +106,12 @@ unsigned __stdcall pane_read_thread(void *arg) {
     while (pane->active) {
         int br = plat_read(pane->pipe_out, buf, (int)sizeof(buf));
         if (br <= 0) break;
+        /* close_pane 在 join 超时（detach）后会关 fd 并 screen_free。此后这个线程
+         * 若因 fd 被新窗格复用而读到数据，必须在碰 screen 之前确认窗格还活着 ——
+         * 否则把输出喂进已释放的 ScreenBuffer（use-after-free）。active 由 close_pane
+         * 先置位、screen_free 又在 join 之后，所以这一句能兜住整个关闭序列；
+         * 进入临界区后的写路径则由 close_pane 等 join + 同一把 g_mux.cs 串行化。 */
+        if (!pane->active) break;
         dump_pane_bytes(idx, buf, br);
         EnterCriticalSection(&g_mux.cs);
         /* ConPTY 整屏重绘（ESC[H 起逐行重画）按其自身滚动缓冲对齐：重绘顶行可能比
@@ -567,7 +578,16 @@ void close_pane(int idx) {
     session_note_now();   /* v2.3.0：下面 screen_free(&pane->screen) 之前，把还没采到的窗格留下 */
 
     EnterCriticalSection(&g_mux.cs);
-    if (!pane->active && !pane->read_thread) { LeaveCriticalSection(&g_mux.cs); return; }
+    /* 「已经关过了」= 资源全部释放，而不只是 active/read_thread 两个标志：
+     * reap 的 exit_code==0 分支会先 pane_mark_dead()（置 active=0）再调进来，
+     * 旧条件（!active && !read_thread）在那条路上恒真 ⇒ close_pane 直接返回，
+     * fd / 屏幕 / 进程句柄全都没收 —— 槽位随后被 create_pane memset 覆盖就是
+     * 一次实打实的泄漏（与读线程谁先拿到 EOF 有关，属低概率竞态）。 */
+    if (!pane->active && !pane->read_thread &&
+        pane->process == NULL_HANDLE && !pane->screen.lines) {
+        LeaveCriticalSection(&g_mux.cs);
+        return;
+    }
     pane->active = 0;
     LeaveCriticalSection(&g_mux.cs);
 
@@ -587,11 +607,16 @@ void close_pane(int idx) {
     plat_thread_join(&pane->read_thread, 2000);
     if (pane->thread != NULL_HANDLE) CloseHandle(pane->thread);   /* pi.hThread，原来只置空不关：句柄泄漏 */
 #else
-    /* POSIX：读线程阻塞在 pty 的 read 上，只有 shell 真的退了才拿得到 EOF，
-     * 所以必须【先杀进程再等线程】，否则 join 必然白等满 2000ms。 */
-    if (pane->process != NULL_HANDLE) plat_proc_kill(pane->process);
-    plat_thread_join(&pane->read_thread, 2000);
+    /* POSIX 与 Windows（上面 bug #32 的结论）同序：【先关 fd / 杀进程，再 join】。
+     * 读线程阻塞在 pty 的 read/poll 上：fd 一关，它下一轮 read 要么 EBADF、要么
+     * 读到已置空的 pipe_out（<=0），立刻退出 —— 这时 join 才等得到东西。
+     * 旧顺序（先 join 再关 fd）在「窗格里还有后台进程持有 pty」时永远等不到 EOF：
+     * join 白等满 2000ms 超时 → detach → 老线程带着已关闭的 fd 继续活，新窗格一旦
+     * 复用同一个 fd 号，它就成了这个窗格的「第二个读者」（两个线程抢同一 pty 的
+     * 字节，帧序可乱）。先关 fd 之后，超时/detach 这条路在正常关闭里不再存在；
+     * 关一个挂着后台任务的窗格也从 ~2 秒变成 ~50 毫秒。 */
     plat_proc_close(&pane->process, &pane->pipe_in, &pane->pipe_out);
+    plat_thread_join(&pane->read_thread, 2000);
     pane->hpc = NULL;
 #endif
     pane->thread = NULL_HANDLE;

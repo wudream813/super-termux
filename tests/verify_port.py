@@ -172,14 +172,25 @@ ck("plat_thread_join 会提前返回（不是无条件睡满超时）",
    "done" in PLAT_POSIX and "pthread_join" in PLAT_POSIX,
    "关 4 个窗格会白等 4×2000ms，退出一次 8 秒")
 # v2.0.6 起 close_pane 是 #ifdef _WIN32 / #else 两个完整分支（bug #32），
-# 这里只看 #else（POSIX）分支内部：kill 必须出现在 join 之前。
+# 这里只看 #else（POSIX）分支内部。
+# v2.4.4 起顺序定为【先 plat_proc_close（关 pty fd + 杀进程）再 join】，
+# 与 Windows 分支同构（bug #32 的结论）。旧检查要求「先 plat_proc_kill 再
+# join」，那版顺序有两个实测过的坑：
+#   1) plat_proc_kill 的 waitpid 不查 pid，会白等 ~500ms（用户关闭 531ms→27ms）；
+#   2) 「先 join 后关 fd」在窗格挂着后台任务（如 sleep 300 &）时，读线程等不到
+#      EOF ⇒ join 白等满 2000ms ⇒ detach ⇒ 老线程带着已关的 fd 继续活，新窗格
+#      复用同一 fd 号后它就成了「第二个读者」（两线程抢一个 pty 的字节）。
+# 现在 fd 一关，读线程的 plat_read 立刻 EBADF 返回（br<=0 分支退出），join
+# 等得到东西；正常关闭与「挂着后台任务」的关闭都是 ~30ms。
 _cp = re.search(r"void close_pane\(int idx\).*?\n}\n", PANE, re.S)
 _posix_branch = re.search(r"#else(.*?)#endif", _cp.group(0), re.S) if _cp else None
 _pb = _posix_branch.group(1) if _posix_branch else ""
-ck("close_pane 在 POSIX 上先杀进程再 join",
-   "plat_proc_kill" in _pb and "plat_thread_join" in _pb
-   and _pb.index("plat_proc_kill") < _pb.index("plat_thread_join"),
-   "读线程阻塞在 pty read 上，不先杀 shell 就永远等不到 EOF")
+ck("close_pane 在 POSIX 上先 plat_proc_close（关 fd+杀进程）再 join",
+   "plat_proc_close" in _pb and "plat_thread_join" in _pb
+   and _pb.index("plat_proc_close") < _pb.index("plat_thread_join")
+   and "plat_proc_kill" in PLAT_POSIX,
+   "fd 不关读线程等不到 EBADF，join 超时 detach 出「第二个读者」；"
+   "kill 的 waitpid 缺 pid 检查会白等 500ms")
 # bug #32：Windows 分支必须 ClosePseudoConsole → 关管道 → 再 join（顺序反了主线程卡死）
 _win_branch = re.search(r"#ifdef _WIN32(.*?)#else", _cp.group(0), re.S) if _cp else None
 _wb = _win_branch.group(1) if _win_branch else ""

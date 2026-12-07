@@ -911,6 +911,10 @@ static void screen_process_byte(ScreenBuffer *s, unsigned char c) {
                 if (!s->osc_sep) {
                     if (c >= '0' && c <= '9') {
                         s->osc_num = (s->osc_num < 0 ? 0 : s->osc_num) * 10 + (c - '0');
+                        /* 无界累加：子程序输出 ESC] + 10 位数字即溢出 int（UB）。
+                         * 紧挨着的 gfx_oscnum 有 <=100000 钳制，这里是漏网的同款。
+                         * 真实 OSC 号（0/1/2/52/133…）远小于 9999999，行为不变。 */
+                        if (s->osc_num > 9999999) s->osc_num = 9999999;
                     } else if (c == ';') {
                         s->osc_sep = 1;
                     } else {
