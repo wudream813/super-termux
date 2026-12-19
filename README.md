@@ -5,7 +5,7 @@
 终端复用器（Terminal Multiplexer）—— 模块化 C 架构，单文件可执行。
 在一个终端窗口里管理多个 shell 会话，像 tmux 一样分标签页、分屏、搜历史。
 
-当前版本：**v2.5.1**（正式支持 Windows / Linux / macOS 三个系统）
+当前版本：**v2.5.2**（正式支持 Windows / Linux / macOS 三个系统）
 
 ## 非交互式命令行
 
@@ -40,6 +40,15 @@ npm run build
 ```
 
 内置数据来自同版本原生 CLI。原生程序更新后，可在该目录运行 `python3 sync.py ../../termux-linux` 刷新；新增主题时需同时维护 `src/App.tsx` 中的显示名与排序。
+
+## 窗格配色编辑器
+
+`tools/palette-editor/index.html` 是可选的单文件离线网页，不参与原生程序编译，也不需要 `npm`——浏览器直接打开即可。它只管 `termux.ini` 的 `[theme]` 段里那 20 个 `pane_*` 键（ANSI 0–15、前景/背景、滚动条滑块/轨道），实时预览改动并导出可合并的 INI 片段。
+
+- **预设**：11 套方案，含原生全部 8 套窗格方案（Campbell、One Half Light/Dark、Solarized Light/Dark、GitHub Light、Dracula、Nord），另有 Tokyo Night、One Dark、Gruvbox Dark 三套扩展。每套 18 个颜色与 `src/theme.c` 的 `g_pane_schemes` 逐项一致（滚动条派生规则也相同：滑块取亮黑、轨道取背景）。
+- **导入**：只读 `[theme]` 段的 `pane_*` 行，6 位 hex 可带 `#` 与行尾注释，与原生 `parse_hex6` 同一套语法；缺少的键保持当前值。文件最大 1 MiB、必须是 UTF-8，全部在本地内存处理。
+- **导出**：生成 `[theme]` 片段下载为 `super-termux-palette.ini`，请先备份 `termux.ini` 再把片段合并进已有 `[theme]`，不要整段覆盖。编辑器还给出前景/背景的 WCAG 对比度（普通文本 AA ≥ 4.5、AAA ≥ 7），并支持撤销/重做。
+- **边界**：预览是模拟输出，不会启动进程；改动只影响窗格默认色、索引色与滚动条，不改变标签栏配色或程序自行输出的真彩色。改完回到 super-termux 按 `Ctrl+B` 再按 `r` 热重载。
 
 ## 平台支持
 
@@ -369,6 +378,15 @@ VT 解析里的「行边界记账」出错时会表现为**整屏内容错位一
 
 
 ## 版本历史
+
+**v2.5.2** —— 新增离线窗格配色编辑器 `tools/palette-editor`：单文件网页，导入/导出 `[theme]` 的 20 个 `pane_*` 键，预设补齐原生全部 8 套窗格方案。
+
+| # | 内容 |
+|---|------|
+| 1 | **窗格配色编辑器**（`tools/palette-editor/index.html`，新增）：零依赖单文件离线网页，浏览器直接打开。左侧是模拟终端实时预览（含滚动条与像素画背景），右侧按「基础颜色 / 标准色 ANSI 0–7 / 高亮色 ANSI 8–15 / 滚动条」四组编辑 20 个 `pane_*` 键，点色块可输入 6 位 HEX，支持撤销/重做（各 100 步）与一键重置。前景/背景对比度按 WCAG 普通文本公式实时计算并标 AA（≥ 4.5）/ AAA（≥ 7）。 |
+| 2 | **预设与原生逐项一致**：11 套预设 = 原生 `src/theme.c` `g_pane_schemes` 的全部 8 套（Campbell、One Half Light、One Half Dark、Solarized Light、Solarized Dark、GitHub Light、Dracula、Nord）+ Tokyo Night / One Dark / Gruvbox Dark 三套扩展。8 套原生方案的 18 个颜色与 C 源码逐字节一致，滚动条派生规则也与 `pane_scheme_slots()` 相同（滑块 = 槽 8 亮黑，轨道 = 背景）；本次顺带修正 Dracula 亮蓝槽位 `#A4A4FF` → `#D6ACFF`，与原生一致。 |
+| 3 | **导入/导出**：导入只认 `[theme]` 段的 `pane_*` 行，语法与原生 `parse_hex6` 兼容（6 位 hex、可带 `#`、可带 `#`/`;` 行尾注释），大小写不敏感、缺少的键保持当前值、非法行给出行号错误；文本超 1 MiB 或非 UTF-8 文件直接拒绝。导出 `[theme]` 片段（20 行 `pane_* = #RRGGBB`）可复制或下载为 `super-termux-palette.ini`，合并进已有配置而不覆盖其他段。 |
+| 4 | **判据**：`node --check` 通过；jsdom 运行时自检覆盖 11 套预设切换、每套导出恰好 20 个合法 `pane_*` 键、Campbell 前景/背景与原生一致、导入 3 色 + 未触及键保持原值、三条错误路径（非法 hex / 无 pane 键 / 超 1 MiB）、撤销与重做、GitHub Light 对比度判 AAA。页面无任何外部资源引用，全部逻辑在本地内存执行。 |
 
 **v2.5.1** —— 配置器支持导入已有 `termux.ini` 并做增量合并（保留注释、菜单与自定义键位）；`--list-keys` 新增 `--labels` 中文说明列，配置器改为按中文、动作名或快捷键搜索默认动作。
 
