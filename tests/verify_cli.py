@@ -26,6 +26,12 @@ with tempfile.TemporaryDirectory() as folder:
     assert run('-V') == run('--version')
     keys = dict(line.split('\t') for line in run('--list-keys').splitlines())
     assert keys['new-pane'] == 'Ctrl+B c'
+    rows = [line.split('\t') for line in run('--list-keys', '--labels').splitlines()]
+    assert [(name, combo) for name, combo, label in rows] == list(keys.items())
+    assert all(label.strip() for _, _, label in rows)
+    assert any(not label.isascii() for _, _, label in rows)
+    run('--list-keys', '--bad', status=2)
+    run('--list-keys', '--labels', 'extra', status=2)
     names = run('--list-themes').splitlines()
     assert 'nord' in names and len(set(names)) == len(names)
     for name in names:

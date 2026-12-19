@@ -9,26 +9,29 @@
 
 /* Both entry points dispatch here before console setup or config/session I/O. */
 static int cli_run(int argc, char **argv) {
-    const char *usage = "Usage: termux [--help | --version | --list-themes | --list-keys | --export-theme NAME]";
+    const char *usage = "Usage: termux [--help | --version | --list-themes | --list-keys [--labels] | --export-theme NAME]";
     const char *opt = argv[1];
     if (argc == 2 && (!strcmp(opt, "--help") || !strcmp(opt, "-h"))) {
         puts(usage);
         puts("No arguments: start the multiplexer.\n"
              "  -V, --version        Print the build version\n"
              "      --list-themes    List built-in theme names\n"
-             "      --list-keys      Show primary default shortcuts by action\n"
+             "      --list-keys [--labels]  List actions and shortcuts; optionally append Chinese labels\n"
              "      --export-theme   Write a built-in UI theme as INI to stdout");
     } else if (argc == 2 && (!strcmp(opt, "--version") || !strcmp(opt, "-V"))) {
         puts("super-termux " TERMUX_VERSION);
     } else if (argc == 2 && !strcmp(opt, "--list-themes")) {
         for (int i = 0; i < theme_count(); i++) puts(theme_name_at(i));
-    } else if (argc == 2 && !strcmp(opt, "--list-keys")) {
+    } else if (!strcmp(opt, "--list-keys") &&
+               (argc == 2 || (argc == 3 && !strcmp(argv[2], "--labels")))) {
         keymap_init();
         for (int i = 0; i < keymap_action_count(); i++) {
             int action = keymap_action_at(i);
             char combo[128];
             keymap_describe(action, combo, sizeof(combo));
-            printf("%s\t%s\n", keymap_action_name(action), combo);
+            printf("%s\t%s", keymap_action_name(action), combo);
+            if (argc == 3) printf("\t%s", keymap_action_label(action));
+            putchar('\n');
         }
     } else if (argc == 3 && !strcmp(opt, "--export-theme")) {
         theme_init();

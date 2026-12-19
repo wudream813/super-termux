@@ -16,10 +16,12 @@ for name in cli('--list-themes').splitlines():
     config.read_string(cli('--export-theme', name))
     themes[name] = dict(config['theme'])
 
+rows = [line.split('\t') for line in cli('--list-keys', '--labels').splitlines()]
 catalog = {
     'themes': themes,
-    'keys': dict(line.split('\t') for line in cli('--list-keys').splitlines()),
+    'keys': {name: combo for name, combo, label in rows},
+    'labels': {name: label for name, combo, label in rows},
     'version': cli('--version').split()[-1],
 }
 Path(__file__).with_name('src').joinpath('catalog.json').write_text(
-    json.dumps(catalog, indent=2) + '\n', encoding='utf-8')
+    json.dumps(catalog, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')

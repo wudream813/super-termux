@@ -15,6 +15,7 @@
 ./termux-linux --help          # -h
 ./termux-linux --version       # -V
 ./termux-linux --list-keys     # 动作名 + Tab + 首选默认快捷键（未绑定为空）
+./termux-linux --list-keys --labels  # 第三列追加 UTF-8 中文说明
 ./termux-linux --list-themes   # 每行一个内置名称
 ./termux-linux --export-theme nord > nord.ini
 ```
@@ -23,11 +24,17 @@
 
 ## 离线终端配置器
 
-`tools/configurator` 是可选的独立网页，不参与原生程序编译。可切换主题与强调色、调整行为和前缀键、搜索默认动作并导出 `termux.ini`。预览是模拟输出，不会启动进程。请备份已有配置，按字段合并以保留菜单与自定义键位。
+`tools/configurator` 是可选的独立网页，不参与原生程序编译。可切换主题与强调色、调整行为和前缀键，按中文、动作名或快捷键搜索默认动作。终端预览是模拟输出，不会启动进程；切换预览系统不会修改配置。
+
+- **已有配置**：导入可信的 UTF-8 无 BOM `termux.ini`（文件最大 1 MiB），或粘贴文本。仅在本地内存处理，刷新前请导出。导入后只更新实际改动的键，重复键以最后出现的位置为准，缺少的键追加在文件末尾的新段内。菜单、注释、自定义绑定和未知字段保留；已有 `[theme]` 显式颜色优先于主题。
+- **检查变更**：在「查看配置 → 修改对照」检查改动，可撤销或重置到导入时的状态。无法预览的已知值会提示；自定义动作绑定仅保留，不参与默认键位表显示。修改对照只列出可编辑字段，不是完整的 INI 校验器。
+- **导出**：请先备份原文件。未导入时仅生成配置片段，不包含菜单与自定义键位；已导入时请检查完整文件，特别是 `[menu]` 中的启动命令。
 
 ```sh
 cd tools/configurator
 npm ci
+npx tsc --noEmit
+npx tsx config.test.ts
 npm run build
 # 用浏览器打开 dist/index.html，可独立离线使用
 ```
