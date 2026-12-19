@@ -5,7 +5,7 @@
 终端复用器（Terminal Multiplexer）—— 模块化 C 架构，单文件可执行。
 在一个终端窗口里管理多个 shell 会话，像 tmux 一样分标签页、分屏、搜历史。
 
-当前版本：**v2.4.4**（正式支持 Windows / Linux / macOS 三个系统）
+当前版本：**v2.5.0**（正式支持 Windows / Linux / macOS 三个系统）
 
 ## 非交互式命令行
 
@@ -362,6 +362,14 @@ VT 解析里的「行边界记账」出错时会表现为**整屏内容错位一
 
 
 ## 版本历史
+
+**v2.5.0** —— 新增非交互式命令行（`--help` / `--version` / `--list-themes` / `--list-keys` / `--export-theme`），并附带离线终端配置器 `tools/configurator`。
+
+| # | 内容 |
+|---|---|
+| 1 | **非交互式命令行**：无参数启动仍然是终端复用器；带参数时走 `include/cli.h` 的分发，只打印信息、不建屏幕不碰 ConPTY，也不读写用户配置或会话 —— 因此不需要 TTY、可以在管道或脚本里调用。`-h`/`--help` 打印用法，`-V`/`--version` 打印 `super-termux <版本>`，`--list-themes` 每行一个内置主题名，`--list-keys` 输出「动作名 + Tab + 首选默认快捷键（未绑定为空）」，`--export-theme NAME` 把该主题导成 `[general]` + `[theme]` 的 INI 片段（16 个 UI 颜色，`#rrggbb`）。Windows（`src/main.c`）与 POSIX（`src/main_posix.c`）两个入口都在控制台/PTY 初始化之前分发，行为一致；参数格数不对、未知选项或未知主题（提示写 stderr）一律返回 2，`stdout` 写失败返回 1。 |
+| 2 | **离线终端配置器**（`tools/configurator`）：可选的独立网页，不参与原生程序编译。可切换主题与强调色、调整行为项与前缀键、搜索默认动作，并导出 `termux.ini`；预览是模拟输出，不会真的启动进程。内置数据（5 套主题的 16 色、31 个动作的默认键位、版本号）取自同版本原生 CLI 的 `--list-themes` / `--export-theme` / `--list-keys` / `--version`，原生程序更新后在 `tools/configurator` 下运行 `python3 sync.py ../../termux-linux` 即可刷新 `src/catalog.json`；新增主题时需同时维护 `src/App.tsx` 里的显示名与排序。`npm ci && npm run build` 后用浏览器打开 `dist/index.html` 即可离线使用。 |
+| 3 | **判据**：`tests/verify_cli.py` 在临时 HOME 下逐条演练上面五个开关，断言 `-h`/`--help`、`-V`/`--version` 输出一致、键位表里 `new-pane` 仍是 `Ctrl+B c`、主题名不重复、每套主题导出的 `[theme]` 恰好 16 个合法 `#rrggbb`（且 `nord` 的 background 为 `#1e232c`）、错误路径返回 2 且 stdout 为空、正常路径不往 stderr 输出，并且**全程不落任何文件**（跑完临时目录里只有可执行文件本身）。Makefile 新增 `cli-posix` 目标并挂进 `check-posix`，三个平台的 CI 与发布流水线因此都会跑到这份回归。 |
 
 **v2.4.4** —— 修复关窗格的秒级停顿、转义序列整数溢出、读线程生命周期与信号异步安全问题。
 
