@@ -21,6 +21,19 @@
 
 导出包含 `[general]` 的主题名和 `[theme]` 的 16 个 UI 颜色。请按需合并，不要直接覆盖已有配置；显式颜色优先于切换后的内置主题。参数错误返回 2，提示写入 stderr。用 `make cli-posix` 单独运行回归测试。
 
+## 离线终端配置器
+
+`tools/configurator` 是可选的独立网页，不参与原生程序编译。可切换主题与强调色、调整行为和前缀键、搜索默认动作并导出 `termux.ini`。预览是模拟输出，不会启动进程。请备份已有配置，按字段合并以保留菜单与自定义键位。
+
+```sh
+cd tools/configurator
+npm ci
+npm run build
+# 用浏览器打开 dist/index.html，可独立离线使用
+```
+
+内置数据来自同版本原生 CLI。原生程序更新后，可在该目录运行 `python3 sync.py ../../termux-linux` 刷新；新增主题时需同时维护 `src/App.tsx` 中的显示名与排序。
+
 ## 平台支持
 
 | 系统 | 后端 | 产物 | 状态 |
