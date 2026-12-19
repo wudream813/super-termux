@@ -301,7 +301,11 @@ unittest-posix-env:
 	/tmp/termux_ee
 
 # POSIX 侧一把梭：编译 + 不变量检查 + 三个 POSIX 单测 + 真 pty 冒烟 + 剪贴板/配置
-check-posix: posix-build verify-port unittest-posix-input unittest-posix-write unittest-posix-cmdline unittest-posix-env smoke-posix clip-posix lastcol-posix exitpath-posix gfx-posix palette-posix
+.PHONY: cli-posix
+cli-posix: posix-build
+	python3 tests/verify_cli.py ./$(POSIX_TARGET)
+
+check-posix: cli-posix posix-build verify-port unittest-posix-input unittest-posix-write unittest-posix-cmdline unittest-posix-env smoke-posix clip-posix lastcol-posix exitpath-posix gfx-posix palette-posix
 	@echo "POSIX 检查全部通过"
 
 

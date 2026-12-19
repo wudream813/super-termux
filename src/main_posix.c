@@ -12,6 +12,7 @@
  * 全局状态、toast、dump 函数在 src/globals.c，两边共用。
  * ------------------------------------------------------------------------- */
 #include "common.h"
+#include "cli.h"
 #include "platform.h"
 #include "types.h"
 #include "screen.h"
@@ -222,7 +223,8 @@ static void on_usr1_signal(int sig) {
     g_sig_flush = 1;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (argc > 1) return cli_run(argc, argv);
     memset(&g_mux, 0, sizeof(g_mux));
     InitializeCriticalSection(&g_mux.cs);
 

@@ -1,4 +1,5 @@
 #include "common.h"
+#include "cli.h"
 #ifdef _WIN32
 #include "conpty_loader.h"
 #endif
@@ -177,7 +178,8 @@ static BOOL   g_setmode_in_ok = FALSE;
 static BOOL   g_setmode_out_ok = FALSE;
 
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (argc > 1) return cli_run(argc, argv);
     memset(&g_mux, 0, sizeof(g_mux));
     InitializeCriticalSection(&g_mux.cs);
     /* 提前读，好让启动路径上的 dump_mark 打点生效（原来在 console 查询之后才赋值）。 */

@@ -7,6 +7,20 @@
 
 当前版本：**v2.4.4**（正式支持 Windows / Linux / macOS 三个系统）
 
+## 非交互式命令行
+
+无参数启动终端。以下查询不需要 TTY，不读写用户配置或会话；按平台替换可执行文件名即可。
+
+```sh
+./termux-linux --help          # -h
+./termux-linux --version       # -V
+./termux-linux --list-keys     # 动作名 + Tab + 首选默认快捷键（未绑定为空）
+./termux-linux --list-themes   # 每行一个内置名称
+./termux-linux --export-theme nord > nord.ini
+```
+
+导出包含 `[general]` 的主题名和 `[theme]` 的 16 个 UI 颜色。请按需合并，不要直接覆盖已有配置；显式颜色优先于切换后的内置主题。参数错误返回 2，提示写入 stderr。用 `make cli-posix` 单独运行回归测试。
+
 ## 平台支持
 
 | 系统 | 后端 | 产物 | 状态 |
